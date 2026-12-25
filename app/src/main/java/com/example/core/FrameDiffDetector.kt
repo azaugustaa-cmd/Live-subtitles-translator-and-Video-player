@@ -9,14 +9,19 @@ import kotlin.math.sqrt
 
 /**
  * Crops the subtitle region from a video frame and detects visual changes
- * so Gemini Vision is only called when hardcoded subtitle pixels actually change
+ * so subtitles are only read when hardcoded subtitle pixels actually change
  * and contain readable contrast (skipping solid/fade-to-black cuts).
  */
 object FrameDiffDetector {
     private const val SIGNATURE_W = 48
     private const val SIGNATURE_H = 12
     private const val SIGNATURE_COUNT = SIGNATURE_W * SIGNATURE_H
-    private const val MAX_SEND_WIDTH = 768
+
+    // On sample clips a new subtitle changed at least 22 cells by this much.
+    private const val CELL_CHANGE = 30
+    private const val MIN_CHANGED_CELLS = 5
+    /** Smaller pictures are read faster, but below this Chinese and Arabic are often missed. */
+    private const val MAX_WIDTH = 1280
 
     private val scalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val pixelBufferLocal = ThreadLocal.withInitial { IntArray(SIGNATURE_COUNT) }
@@ -31,17 +36,17 @@ object FrameDiffDetector {
         val srcY = (source.height * safeTop).toInt().coerceIn(0, source.height - 1)
         val srcH = (source.height * safeHeight).toInt().coerceIn(1, source.height - srcY)
 
-        if (source.width <= MAX_SEND_WIDTH) {
+        if (source.width <= MAX_WIDTH) {
             return Bitmap.createBitmap(source, 0, srcY, source.width, srcH)
         }
 
         // Crop AND downscale in a single Bitmap allocation to slash peak memory and GC pauses.
-        val scale = MAX_SEND_WIDTH.toFloat() / source.width.toFloat()
+        val scale = MAX_WIDTH.toFloat() / source.width.toFloat()
         val targetH = maxOf(1, (srcH * scale).toInt())
-        val out = Bitmap.createBitmap(MAX_SEND_WIDTH, targetH, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(MAX_WIDTH, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val srcRect = Rect(0, srcY, source.width, srcY + srcH)
-        val dstRect = Rect(0, 0, MAX_SEND_WIDTH, targetH)
+        val dstRect = Rect(0, 0, MAX_WIDTH, targetH)
         canvas.drawBitmap(source, srcRect, dstRect, scalePaint)
         return out
     }
@@ -101,6 +106,14 @@ object FrameDiffDetector {
         return diffSum.toFloat() / (current.size * 255f)
     }
 
+    /** Also notices a short line appearing over a still scene, which barely moves the average. */
     fun hasMeaningfulChange(previous: ByteArray?, current: ByteArray, threshold: Float = 0.028f): Boolean =
-        differenceRatio(previous, current) >= threshold
+        differenceRatio(previous, current) >= threshold || changedCells(previous, current) >= MIN_CHANGED_CELLS
+
+    private fun changedCells(previous: ByteArray?, current: ByteArray): Int {
+        if (previous == null || previous.size != current.size) return 0
+        return current.indices.count { i ->
+            abs((previous[i].toInt() and 0xFF) - (current[i].toInt() and 0xFF)) > CELL_CHANGE
+        }
+    }
 }

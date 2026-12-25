@@ -85,6 +85,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.AiTranslationState
 import com.example.core.ImportedMediaType
@@ -111,6 +112,8 @@ fun LiveTranslatorScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingMediaAccess by remember { mutableStateOf<PendingMediaAccess?>(null) }
+    val savedKeys by viewModel.savedApiKeys.collectAsStateWithLifecycle()
+    val retranslateEngine = viewModel.retranslateEngine(uiState, savedKeys)
 
     // Refresh overlay draw permission whenever user returns from system settings.
     DisposableEffect(lifecycleOwner) {
@@ -506,6 +509,20 @@ fun LiveTranslatorScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            retranslateEngine?.let { engine ->
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.retranslateWith(engine) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("retranslate_button"),
+                    ) {
+                        Text("Retranslate with ${engine.label}")
                     }
                 }
             }

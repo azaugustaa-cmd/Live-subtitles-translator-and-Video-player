@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,6 +36,7 @@ import com.example.core.SampleScenes
 import com.example.core.SrtParser
 import com.example.core.SubtitleColorPreset
 import com.example.core.TranslationResult
+import com.example.core.TranslationEngine
 import com.example.core.TranslationTone
 import com.example.data.OpenSourceRepository
 import com.example.ui.SubGlassApp
@@ -200,6 +202,23 @@ class SubGlassWalkthroughAndStrainTest {
         waitForTag("language_selection_sheet")
         composeRule.onNodeWithTag("close_language_sheet_button").performClick()
         composeRule.waitForIdle()
+
+        // The empty-input notice covers the bottom of this small test screen until it times out.
+        composeRule.waitUntil(timeoutMillis = 15_000L) {
+            composeRule.onAllNodesWithText("Type or paste a subtitle line first.").fetchSemanticsNodes().isEmpty()
+        }
+        scrollToAndClick("manage_languages_button")
+        waitForTag("language_downloads_sheet")
+        composeRule.onNodeWithTag("pack_download_zh").assertExists()
+        composeRule.onNodeWithTag("close_language_downloads_button").performClick()
+        composeRule.waitForIdle()
+
+        // Picking an engine that needs a key asks for one instead of switching.
+        scrollToAndClick("engine_chip_claude")
+        waitForTag("api_keys_sheet")
+        composeRule.onNodeWithTag("close_api_keys_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(TranslationEngine.ON_DEVICE, viewModel.uiState.value.settings.translationEngine)
 
         BackdropStyle.entries.forEach { style ->
             scrollToAndClick("backdrop_chip_${style.id}")
@@ -446,7 +465,7 @@ class SubGlassWalkthroughAndStrainTest {
             }
             for ((top, height) in bands) {
                 val cropped = FrameDiffDetector.cropSubtitleBand(bmp, top, height)
-                assertTrue("width must be <= 768", cropped.width <= 768)
+                assertTrue("width must be <= 1280", cropped.width <= 1280)
                 assertTrue("height must be >= 1", cropped.height >= 1)
                 val sig = FrameDiffDetector.computeSignature(cropped)
                 FrameDiffDetector.hasReadableContrast(sig)
@@ -586,6 +605,6 @@ class SubGlassWalkthroughAndStrainTest {
         assertTrue(finalSettings.bottomOffsetPercent.isFinite() && finalSettings.bottomOffsetPercent in 0.04f..0.45f)
         assertTrue(finalSettings.scanBandTopPercent.isFinite() && finalSettings.scanBandTopPercent in 0.10f..0.86f)
         assertTrue(finalSettings.scanBandHeightPercent.isFinite() && finalSettings.scanBandHeightPercent in 0.10f..0.40f)
-        assertTrue(finalSettings.scanIntervalMs in 900L..4000L)
+        assertTrue(finalSettings.scanIntervalMs in 400L..4000L)
     }
 }

@@ -100,14 +100,14 @@ object MediaImportHelper {
 
     /**
      * Decodes any supported picture format (JPG, PNG, WebP, HEIC/HEIF, AVIF, GIF, BMP, TIFF, etc.)
-     * into a downscaled software ARGB_8888 Bitmap suitable for display fallback and Gemini Vision OCR.
+     * into a downscaled software ARGB_8888 Bitmap suitable for display fallback and text recognition.
      */
     fun decodeImageBitmap(context: Context, uri: Uri, maxEdgePx: Int = MAX_IMAGE_EDGE_PX): Bitmap? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val decoded = runCatching {
                 val source = ImageDecoder.createSource(context.contentResolver, uri)
                 ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    // Use software allocator so Gemini Vision / JPEG encoder can read pixels directly.
+                    // Use software allocator so text recognition can read pixels directly.
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     val longest = max(info.size.width, info.size.height)
                     if (longest > maxEdgePx) {

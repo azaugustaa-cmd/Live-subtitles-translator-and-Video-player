@@ -11,9 +11,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.BackdropStyle
 import com.example.core.CaptureSourceMode
+import com.example.core.ClaudeEffort
+import com.example.core.ClaudeModel
 import com.example.core.DisplayMode
 import com.example.core.OverlaySettings
 import com.example.core.SubtitleColorPreset
+import com.example.core.TranslationEngine
 import com.example.core.TranslationTone
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,6 +32,12 @@ class PreferencesRepository(private val context: Context) {
         val TARGET_LANG = stringPreferencesKey("target_lang")
         val RECENT_TARGETS = stringPreferencesKey("recent_targets")
         val TONE = stringPreferencesKey("translation_tone")
+        val ENGINE = stringPreferencesKey("translation_engine")
+        val FALLBACK_ENGINE = stringPreferencesKey("fallback_engine")
+        val CLAUDE_MODEL = stringPreferencesKey("claude_model")
+        val CLAUDE_EFFORT = stringPreferencesKey("claude_effort")
+        val QUICK_DRAFT = booleanPreferencesKey("show_quick_draft")
+        val SEND_IMAGES = booleanPreferencesKey("send_images_to_api")
         val BACKDROP_STYLE = stringPreferencesKey("backdrop_style")
         val DISPLAY_MODE = stringPreferencesKey("display_mode")
         val COLOR_PRESET = stringPreferencesKey("color_preset")
@@ -38,7 +47,7 @@ class PreferencesRepository(private val context: Context) {
         val SCAN_BAND_TOP = floatPreferencesKey("scan_band_top_pct")
         val SCAN_BAND_HEIGHT = floatPreferencesKey("scan_band_height_pct")
         val AUTO_SCAN = booleanPreferencesKey("auto_scan_hardcoded")
-        val SCAN_INTERVAL = longPreferencesKey("scan_interval_ms")
+        val SCAN_INTERVAL = longPreferencesKey("scan_interval_ms_3") // Renamed when the default became shorter.
         val SHOW_SHADOW = booleanPreferencesKey("show_text_shadow")
         val CAPTURE_MODE = stringPreferencesKey("capture_source_mode")
         val PASS_THROUGH = booleanPreferencesKey("pass_through_overlay")
@@ -59,6 +68,12 @@ class PreferencesRepository(private val context: Context) {
             targetLanguageCode = this[Keys.TARGET_LANG] ?: "en",
             recentTargetCodes = recents,
             translationTone = TranslationTone.fromId(this[Keys.TONE] ?: "cinematic"),
+            translationEngine = TranslationEngine.fromId(this[Keys.ENGINE].orEmpty()),
+            fallbackEngine = TranslationEngine.HOSTED.firstOrNull { it.id == this[Keys.FALLBACK_ENGINE] },
+            claudeModel = ClaudeModel.fromId(this[Keys.CLAUDE_MODEL].orEmpty()),
+            claudeEffort = ClaudeEffort.fromId(this[Keys.CLAUDE_EFFORT].orEmpty()),
+            showQuickDraft = this[Keys.QUICK_DRAFT] ?: true,
+            sendImagesToApi = this[Keys.SEND_IMAGES] ?: false,
             backdropStyle = BackdropStyle.fromId(this[Keys.BACKDROP_STYLE] ?: "cover"),
             displayMode = DisplayMode.fromId(this[Keys.DISPLAY_MODE] ?: "dual"),
             colorPreset = SubtitleColorPreset.fromId(this[Keys.COLOR_PRESET] ?: "white"),
@@ -68,7 +83,7 @@ class PreferencesRepository(private val context: Context) {
             scanBandTopPercent = this[Keys.SCAN_BAND_TOP] ?: 0.72f,
             scanBandHeightPercent = this[Keys.SCAN_BAND_HEIGHT] ?: 0.22f,
             autoScanHardcoded = this[Keys.AUTO_SCAN] ?: true,
-            scanIntervalMs = this[Keys.SCAN_INTERVAL] ?: 1300L,
+            scanIntervalMs = this[Keys.SCAN_INTERVAL] ?: 350L,
             showTextShadow = this[Keys.SHOW_SHADOW] ?: true,
             captureMode = CaptureSourceMode.fromId(this[Keys.CAPTURE_MODE] ?: "vision"),
             passThroughOverlay = this[Keys.PASS_THROUGH] ?: false,
@@ -89,6 +104,12 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.TARGET_LANG] = next.targetLanguageCode
             prefs[Keys.RECENT_TARGETS] = next.recentTargetCodes.take(6).joinToString(",")
             prefs[Keys.TONE] = next.translationTone.id
+            prefs[Keys.ENGINE] = next.translationEngine.id
+            prefs[Keys.FALLBACK_ENGINE] = next.fallbackEngine?.id.orEmpty()
+            prefs[Keys.CLAUDE_MODEL] = next.claudeModel.id
+            prefs[Keys.CLAUDE_EFFORT] = next.claudeEffort.id
+            prefs[Keys.QUICK_DRAFT] = next.showQuickDraft
+            prefs[Keys.SEND_IMAGES] = next.sendImagesToApi
             prefs[Keys.BACKDROP_STYLE] = next.backdropStyle.id
             prefs[Keys.DISPLAY_MODE] = next.displayMode.id
             prefs[Keys.COLOR_PRESET] = next.colorPreset.id

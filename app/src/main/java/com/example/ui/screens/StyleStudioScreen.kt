@@ -61,6 +61,7 @@ import com.example.ui.MainUiState
 import com.example.ui.SubGlassViewModel
 import com.example.ui.components.HardcodedScanBandOverlay
 import com.example.ui.components.SeamlessSubtitleOverlay
+import com.example.ui.components.TranslationEngineSettings
 import kotlin.math.roundToInt
 
 @Composable
@@ -194,6 +195,23 @@ fun StyleStudioScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = stageHeight * settings.bottomOffsetPercent.coerceIn(0.03f, 0.36f)),
+                    )
+                }
+            }
+
+            // Translation Engine Card
+            item {
+                StudioSectionCard(title = "Translation Engine") {
+                    TranslationEngineSettings(
+                        settings = settings,
+                        onSelectEngine = { viewModel.selectTranslationEngine(it) },
+                        onSelectFallback = { viewModel.selectFallbackEngine(it) },
+                        onSelectClaudeModel = { viewModel.selectClaudeModel(it) },
+                        onSelectClaudeEffort = { viewModel.selectClaudeEffort(it) },
+                        onQuickDraftChange = { viewModel.updateQuickDraft(it) },
+                        onSendImagesChange = { viewModel.updateSendImages(it) },
+                        onManageLanguages = { viewModel.openLanguageDownloads() },
+                        onManageKeys = { viewModel.openApiKeys() },
                     )
                 }
             }
@@ -379,9 +397,9 @@ fun StyleStudioScreen(
                     )
                     LabeledSlider(
                         label = "Auto-Scan Interval",
-                        valueText = "${"%.1f".format(settings.scanIntervalMs / 1000f)}s",
+                        valueText = "${"%.2f".format(settings.scanIntervalMs / 1000f)}s",
                         value = settings.scanIntervalMs.toFloat(),
-                        valueRange = 900f..3500f,
+                        valueRange = 250f..3500f,
                         onValueChange = { viewModel.updateScanInterval(it.roundToInt().toLong()) },
                     )
                 }

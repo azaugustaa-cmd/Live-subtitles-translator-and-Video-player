@@ -260,6 +260,7 @@ fun FullscreenVideoPlayerOverlay(
                 bandTopPercent = settings.scanBandTopPercent,
                 bandHeightPercent = settings.scanBandHeightPercent,
                 visible = uiState.showScanGuide && controlsVisible,
+                videoAspect = if (isVideo) captureController.videoAspect else 0f,
             )
         }
 
@@ -374,7 +375,8 @@ fun FullscreenVideoPlayerOverlay(
                             )
                             Text(
                                 text = when (uiState.translationState) {
-                                    is AiTranslationState.Translating -> "Translating live…"
+                                    is AiTranslationState.Translating ->
+                                        if (uiState.translationState.downloadMessage != null) "Downloading language…" else "Translating live…"
                                     is AiTranslationState.Active -> "Live AI · ${targetLang.englishName}"
                                     is AiTranslationState.Error -> "Translation error"
                                     is AiTranslationState.Idle -> "Fullscreen ready"

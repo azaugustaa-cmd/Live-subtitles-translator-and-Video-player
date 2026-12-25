@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.LanguageCatalog
 import com.example.core.OverlaySettings
 import com.example.core.SubtitleLanguage
+import com.example.core.TranslationEngine
 import com.example.core.TranslationTone
 import com.example.ui.LanguagePickerTarget
 
@@ -433,7 +434,11 @@ fun LanguageSelectionSheet(
                 Column {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "SUBTITLE TONE",
+                        text = if (settings.translationEngine != TranslationEngine.ON_DEVICE) {
+                            "SUBTITLE TONE"
+                        } else {
+                            "SUBTITLE TONE (GEMINI AND CLAUDE ONLY)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
