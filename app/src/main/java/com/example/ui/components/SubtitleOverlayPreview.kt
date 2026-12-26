@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,8 +79,11 @@ import com.example.core.BackdropStyle
 import com.example.core.DisplayMode
 import com.example.core.LanguageCatalog
 import com.example.core.OverlaySettings
+import com.example.core.ScanZoneBounds
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private enum class ScanZoneEdge { TOP, BOTTOM, LEFT, RIGHT }
 
 @Composable
 fun HardcodedScanBandOverlay(
@@ -86,34 +92,77 @@ fun HardcodedScanBandOverlay(
     visible: Boolean,
     modifier: Modifier = Modifier,
     videoAspect: Float = 0f,
+    bandLeftPercent: Float = ScanZoneBounds.DEFAULT_LEFT,
+    bandRightPercent: Float = ScanZoneBounds.DEFAULT_RIGHT,
+    onAdjustBounds: ((top: Float, bottom: Float, left: Float, right: Float) -> Unit)? = null,
 ) {
     if (!visible) return
+
+    val externalBounds = remember(bandTopPercent, bandHeightPercent, bandLeftPercent, bandRightPercent) {
+        ScanZoneBounds.fromTopHeightLeftRight(
+            top = bandTopPercent,
+            height = bandHeightPercent,
+            left = bandLeftPercent,
+            right = bandRightPercent,
+        )
+    }
+
+    var activeEdge by remember { mutableStateOf<ScanZoneEdge?>(null) }
+    var localBounds by remember { mutableStateOf(externalBounds) }
+    LaunchedEffect(externalBounds, activeEdge) {
+        if (activeEdge == null) {
+            localBounds = externalBounds
+        }
+    }
+
+    val currentOnAdjust by rememberUpdatedState(onAdjustBounds)
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // The band is a share of the video, which can be smaller than the space it is shown in.
-        val videoWidth = if (videoAspect > 0f) minOf(maxWidth, maxHeight * videoAspect) else maxWidth
-        val videoHeight = if (videoAspect > 0f) minOf(maxHeight, maxWidth / videoAspect) else maxHeight
-        val sidePadding = (maxWidth - videoWidth) / 2 + 14.dp
-        val topPadding = (maxHeight - videoHeight) / 2 + videoHeight * bandTopPercent.coerceIn(0.05f, 0.88f)
-        val bandHeight = videoHeight * bandHeightPercent.coerceIn(0.10f, 0.40f)
+        // The scan zone is a share of the video frame, which can be smaller than the container.
+        val validAspect = videoAspect.isFinite() && videoAspect > 0f
+        val videoWidth = if (validAspect) minOf(maxWidth, maxHeight * videoAspect) else maxWidth
+        val videoHeight = if (validAspect) minOf(maxHeight, maxWidth / videoAspect) else maxHeight
+        val originX = (maxWidth - videoWidth) / 2
+        val originY = (maxHeight - videoHeight) / 2
+
+        val videoWidthPx = with(density) { videoWidth.toPx() }.coerceAtLeast(1f)
+        val videoHeightPx = with(density) { videoHeight.toPx() }.coerceAtLeast(1f)
+        val originXPx = with(density) { originX.toPx() }
+        val originYPx = with(density) { originY.toPx() }
+        val handleBoxSize = 48.dp
+        val halfHandlePx = with(density) { (handleBoxSize / 2).toPx() }
+
+        val boxLeft = originX + videoWidth * localBounds.left
+        val boxTop = originY + videoHeight * localBounds.top
+        val boxWidth = (videoWidth * localBounds.width).coerceAtLeast(24.dp)
+        val boxHeight = (videoHeight * localBounds.height).coerceAtLeast(18.dp)
+        val centerX = boxLeft + boxWidth / 2
+        val centerY = boxTop + boxHeight / 2
+
+        val accentColor = MaterialTheme.colorScheme.primary
+        val isDraggingAny = activeEdge != null
+
+        // Main crop rectangle (matches exact FrameDiffDetector bounds)
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = topPadding, start = sidePadding, end = sidePadding)
-                .height(bandHeight)
-                .clip(RoundedCornerShape(10.dp))
+                .offset(x = boxLeft, y = boxTop)
+                .size(width = boxWidth, height = boxHeight)
+                .clip(RoundedCornerShape(8.dp))
                 .border(
-                    width = 1.25.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(10.dp),
+                    width = if (isDraggingAny) 2.dp else 1.5.dp,
+                    color = accentColor.copy(alpha = if (isDraggingAny) 0.95f else 0.75f),
+                    shape = RoundedCornerShape(8.dp),
                 )
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)),
+                .background(accentColor.copy(alpha = if (isDraggingAny) 0.12f else 0.06f)),
         ) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.78f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -121,16 +170,191 @@ fun HardcodedScanBandOverlay(
                 Icon(
                     imageVector = Icons.Rounded.CenterFocusStrong,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = accentColor,
                     modifier = Modifier.size(11.dp),
                 )
                 Text(
-                    text = "HARDSUB SCAN ZONE",
+                    text = if (isDraggingAny) {
+                        "T${(localBounds.top * 100).roundToInt()} B${(localBounds.bottom * 100).roundToInt()} " +
+                            "L${(localBounds.left * 100).roundToInt()} R${(localBounds.right * 100).roundToInt()}"
+                    } else {
+                        "SCAN ZONE"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
                 )
             }
         }
+
+        if (onAdjustBounds != null) {
+            val handleColor = accentColor
+            // TOP edge handle
+            ScanZoneEdgeHandle(
+                edge = ScanZoneEdge.TOP,
+                isActive = activeEdge == ScanZoneEdge.TOP,
+                accentColor = handleColor,
+                description = "Drag to adjust scan zone top edge",
+                testTag = "scan_zone_handle_top",
+                offsetProvider = {
+                    IntOffset(
+                        x = (with(density) { centerX.toPx() } - halfHandlePx).roundToInt(),
+                        y = (originYPx + localBounds.top * videoHeightPx - halfHandlePx).roundToInt(),
+                    )
+                },
+                onDragStart = {
+                    activeEdge = ScanZoneEdge.TOP
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
+                onDragDelta = { _, dy ->
+                    val nextTop = (localBounds.top + dy / videoHeightPx)
+                        .let { if (it.isFinite()) it else localBounds.top }
+                        .coerceIn(0f, (localBounds.bottom - ScanZoneBounds.MIN_HEIGHT).coerceAtLeast(0f))
+                    val next = ScanZoneBounds.normalize(nextTop, localBounds.bottom, localBounds.left, localBounds.right)
+                    localBounds = next
+                    currentOnAdjust?.invoke(next.top, next.bottom, next.left, next.right)
+                },
+                onDragEnd = { activeEdge = null },
+            )
+
+            // BOTTOM edge handle
+            ScanZoneEdgeHandle(
+                edge = ScanZoneEdge.BOTTOM,
+                isActive = activeEdge == ScanZoneEdge.BOTTOM,
+                accentColor = handleColor,
+                description = "Drag to adjust scan zone bottom edge",
+                testTag = "scan_zone_handle_bottom",
+                offsetProvider = {
+                    IntOffset(
+                        x = (with(density) { centerX.toPx() } - halfHandlePx).roundToInt(),
+                        y = (originYPx + localBounds.bottom * videoHeightPx - halfHandlePx).roundToInt(),
+                    )
+                },
+                onDragStart = {
+                    activeEdge = ScanZoneEdge.BOTTOM
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
+                onDragDelta = { _, dy ->
+                    val nextBottom = (localBounds.bottom + dy / videoHeightPx)
+                        .let { if (it.isFinite()) it else localBounds.bottom }
+                        .coerceIn((localBounds.top + ScanZoneBounds.MIN_HEIGHT).coerceAtMost(1f), 1f)
+                    val next = ScanZoneBounds.normalize(localBounds.top, nextBottom, localBounds.left, localBounds.right)
+                    localBounds = next
+                    currentOnAdjust?.invoke(next.top, next.bottom, next.left, next.right)
+                },
+                onDragEnd = { activeEdge = null },
+            )
+
+            // LEFT edge handle
+            ScanZoneEdgeHandle(
+                edge = ScanZoneEdge.LEFT,
+                isActive = activeEdge == ScanZoneEdge.LEFT,
+                accentColor = handleColor,
+                description = "Drag to adjust scan zone left edge",
+                testTag = "scan_zone_handle_left",
+                offsetProvider = {
+                    IntOffset(
+                        x = (originXPx + localBounds.left * videoWidthPx - halfHandlePx).roundToInt(),
+                        y = (with(density) { centerY.toPx() } - halfHandlePx).roundToInt(),
+                    )
+                },
+                onDragStart = {
+                    activeEdge = ScanZoneEdge.LEFT
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
+                onDragDelta = { dx, _ ->
+                    val nextLeft = (localBounds.left + dx / videoWidthPx)
+                        .let { if (it.isFinite()) it else localBounds.left }
+                        .coerceIn(0f, (localBounds.right - ScanZoneBounds.MIN_WIDTH).coerceAtLeast(0f))
+                    val next = ScanZoneBounds.normalize(localBounds.top, localBounds.bottom, nextLeft, localBounds.right)
+                    localBounds = next
+                    currentOnAdjust?.invoke(next.top, next.bottom, next.left, next.right)
+                },
+                onDragEnd = { activeEdge = null },
+            )
+
+            // RIGHT edge handle
+            ScanZoneEdgeHandle(
+                edge = ScanZoneEdge.RIGHT,
+                isActive = activeEdge == ScanZoneEdge.RIGHT,
+                accentColor = handleColor,
+                description = "Drag to adjust scan zone right edge",
+                testTag = "scan_zone_handle_right",
+                offsetProvider = {
+                    IntOffset(
+                        x = (originXPx + localBounds.right * videoWidthPx - halfHandlePx).roundToInt(),
+                        y = (with(density) { centerY.toPx() } - halfHandlePx).roundToInt(),
+                    )
+                },
+                onDragStart = {
+                    activeEdge = ScanZoneEdge.RIGHT
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
+                onDragDelta = { dx, _ ->
+                    val nextRight = (localBounds.right + dx / videoWidthPx)
+                        .let { if (it.isFinite()) it else localBounds.right }
+                        .coerceIn((localBounds.left + ScanZoneBounds.MIN_WIDTH).coerceAtMost(1f), 1f)
+                    val next = ScanZoneBounds.normalize(localBounds.top, localBounds.bottom, localBounds.left, nextRight)
+                    localBounds = next
+                    currentOnAdjust?.invoke(next.top, next.bottom, next.left, next.right)
+                },
+                onDragEnd = { activeEdge = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScanZoneEdgeHandle(
+    edge: ScanZoneEdge,
+    isActive: Boolean,
+    accentColor: Color,
+    description: String,
+    testTag: String,
+    offsetProvider: () -> IntOffset,
+    onDragStart: () -> Unit,
+    onDragDelta: (dx: Float, dy: Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragDelta by rememberUpdatedState(onDragDelta)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val horizontal = edge == ScanZoneEdge.TOP || edge == ScanZoneEdge.BOTTOM
+
+    Box(
+        modifier = Modifier
+            .offset { offsetProvider() }
+            .size(48.dp)
+            .semantics { contentDescription = description }
+            .pointerInput(edge) {
+                detectDragGestures(
+                    onDragStart = { currentOnDragStart() },
+                    onDragEnd = { currentOnDragEnd() },
+                    onDragCancel = { currentOnDragEnd() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        currentOnDragDelta(dragAmount.x, dragAmount.y)
+                    },
+                )
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(
+                    width = if (horizontal) if (isActive) 34.dp else 26.dp else if (isActive) 8.dp else 6.dp,
+                    height = if (horizontal) if (isActive) 8.dp else 6.dp else if (isActive) 34.dp else 26.dp,
+                )
+                .clip(RoundedCornerShape(50))
+                .background(if (isActive) accentColor else Color(0xEE121620))
+                .border(
+                    width = 1.5.dp,
+                    color = accentColor,
+                    shape = RoundedCornerShape(50),
+                ),
+        )
     }
 }
 

@@ -119,6 +119,8 @@ data class OverlaySettings(
     val bottomOffsetPercent: Float = 0.08f,
     val scanBandTopPercent: Float = 0.72f,
     val scanBandHeightPercent: Float = 0.22f,
+    val scanBandLeftPercent: Float = 0.0f,
+    val scanBandRightPercent: Float = 1.0f,
     val autoScanHardcoded: Boolean = true,
     val scanIntervalMs: Long = 350L,
     val showTextShadow: Boolean = true,
@@ -127,7 +129,79 @@ data class OverlaySettings(
     val bubblePosX: Float = 0.5f,
     val bubblePosY: Float = 0.88f,
     val bubbleLocked: Boolean = false,
-)
+) {
+    val scanBandBottomPercent: Float
+        get() = (scanBandTopPercent + scanBandHeightPercent).let {
+            if (it.isFinite()) it.coerceIn(ScanZoneBounds.MIN_HEIGHT, 1f) else ScanZoneBounds.DEFAULT_BOTTOM
+        }
+}
+
+/** Normalized [0..1] rectangle for the hardcoded subtitle scan zone. */
+data class ScanZoneBounds(
+    val top: Float,
+    val bottom: Float,
+    val left: Float,
+    val right: Float,
+) {
+    val height: Float get() = (bottom - top).coerceAtLeast(MIN_HEIGHT)
+    val width: Float get() = (right - left).coerceAtLeast(MIN_WIDTH)
+
+    companion object {
+        const val DEFAULT_TOP = 0.72f
+        const val DEFAULT_BOTTOM = 0.94f
+        const val DEFAULT_HEIGHT = 0.22f
+        const val DEFAULT_LEFT = 0.0f
+        const val DEFAULT_RIGHT = 1.0f
+        const val MIN_HEIGHT = 0.08f
+        const val MIN_WIDTH = 0.12f
+
+        private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
+
+        fun normalize(
+            top: Float,
+            bottom: Float,
+            left: Float,
+            right: Float,
+        ): ScanZoneBounds {
+            val rawTop = top.finiteOr(DEFAULT_TOP).coerceIn(0f, 1f)
+            val rawBottom = bottom.finiteOr(DEFAULT_BOTTOM).coerceIn(0f, 1f)
+            val rawLeft = left.finiteOr(DEFAULT_LEFT).coerceIn(0f, 1f)
+            val rawRight = right.finiteOr(DEFAULT_RIGHT).coerceIn(0f, 1f)
+
+            val maxTop = (1f - MIN_HEIGHT).coerceAtLeast(0f)
+            val safeTop = rawTop.coerceIn(0f, maxTop)
+            val safeBottom = rawBottom.coerceIn((safeTop + MIN_HEIGHT).coerceAtMost(1f), 1f)
+            val maxLeft = (1f - MIN_WIDTH).coerceAtLeast(0f)
+            val safeLeft = rawLeft.coerceIn(0f, maxLeft)
+            val safeRight = rawRight.coerceIn((safeLeft + MIN_WIDTH).coerceAtMost(1f), 1f)
+
+            return ScanZoneBounds(
+                top = safeTop,
+                bottom = safeBottom,
+                left = safeLeft,
+                right = safeRight,
+            )
+        }
+
+        fun fromTopHeightLeftRight(
+            top: Float,
+            height: Float,
+            left: Float = DEFAULT_LEFT,
+            right: Float = DEFAULT_RIGHT,
+        ): ScanZoneBounds {
+            val maxTop = (1f - MIN_HEIGHT).coerceAtLeast(0f)
+            val safeTop = top.finiteOr(DEFAULT_TOP).coerceIn(0f, maxTop)
+            val maxHeight = (1f - safeTop).coerceAtLeast(MIN_HEIGHT)
+            val safeHeight = height.finiteOr(DEFAULT_HEIGHT).coerceIn(MIN_HEIGHT, maxHeight)
+            return normalize(
+                top = safeTop,
+                bottom = safeTop + safeHeight,
+                left = left,
+                right = right,
+            )
+        }
+    }
+}
 
 data class TranslationResult(
     val detected: Boolean,

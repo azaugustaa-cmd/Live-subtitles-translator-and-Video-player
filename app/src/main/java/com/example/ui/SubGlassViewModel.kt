@@ -440,6 +440,8 @@ class SubGlassViewModel @JvmOverloads constructor(
         val bubblePosY: Float? = null,
         val scanBandTopPercent: Float? = null,
         val scanBandHeightPercent: Float? = null,
+        val scanBandLeftPercent: Float? = null,
+        val scanBandRightPercent: Float? = null,
         val scanIntervalMs: Long? = null,
     )
 
@@ -464,6 +466,8 @@ class SubGlassViewModel @JvmOverloads constructor(
                     bubblePosY = snapshot.bubblePosY ?: latest.bubblePosY,
                     scanBandTopPercent = snapshot.scanBandTopPercent ?: latest.scanBandTopPercent,
                     scanBandHeightPercent = snapshot.scanBandHeightPercent ?: latest.scanBandHeightPercent,
+                    scanBandLeftPercent = snapshot.scanBandLeftPercent ?: latest.scanBandLeftPercent,
+                    scanBandRightPercent = snapshot.scanBandRightPercent ?: latest.scanBandRightPercent,
                     scanIntervalMs = snapshot.scanIntervalMs ?: latest.scanIntervalMs,
                 )
             }
@@ -536,11 +540,62 @@ class SubGlassViewModel @JvmOverloads constructor(
     }
 
     fun updateScanBand(topPercent: Float, heightPercent: Float) {
-        val safeTop = topPercent.safeCoerceIn(0.10f, 0.86f, 0.72f)
-        val safeHeight = heightPercent.safeCoerceIn(0.10f, 0.40f, 0.22f)
+        val current = _uiState.value.settings
+        val bounds = com.example.core.ScanZoneBounds.fromTopHeightLeftRight(
+            top = topPercent,
+            height = heightPercent,
+            left = current.scanBandLeftPercent,
+            right = current.scanBandRightPercent,
+        )
+        applyScanZone(bounds)
+    }
+
+    fun updateScanZone(
+        topPercent: Float,
+        bottomPercent: Float,
+        leftPercent: Float,
+        rightPercent: Float,
+    ) {
+        val bounds = com.example.core.ScanZoneBounds.normalize(
+            top = topPercent,
+            bottom = bottomPercent,
+            left = leftPercent,
+            right = rightPercent,
+        )
+        applyScanZone(bounds)
+    }
+
+    fun resetScanZone() {
+        applyScanZone(
+            com.example.core.ScanZoneBounds(
+                top = com.example.core.ScanZoneBounds.DEFAULT_TOP,
+                bottom = com.example.core.ScanZoneBounds.DEFAULT_BOTTOM,
+                left = com.example.core.ScanZoneBounds.DEFAULT_LEFT,
+                right = com.example.core.ScanZoneBounds.DEFAULT_RIGHT,
+            )
+        )
+        _snackbarMessage.tryEmit("Scan zone reset to default")
+    }
+
+    private fun applyScanZone(bounds: com.example.core.ScanZoneBounds) {
+        lastInAppFrameSignature = null
         updateSliderDebounced(
-            transform = { it.copy(scanBandTopPercent = safeTop, scanBandHeightPercent = safeHeight) },
-            updatePending = { it.copy(scanBandTopPercent = safeTop, scanBandHeightPercent = safeHeight) },
+            transform = {
+                it.copy(
+                    scanBandTopPercent = bounds.top,
+                    scanBandHeightPercent = bounds.height,
+                    scanBandLeftPercent = bounds.left,
+                    scanBandRightPercent = bounds.right,
+                )
+            },
+            updatePending = {
+                it.copy(
+                    scanBandTopPercent = bounds.top,
+                    scanBandHeightPercent = bounds.height,
+                    scanBandLeftPercent = bounds.left,
+                    scanBandRightPercent = bounds.right,
+                )
+            },
         )
     }
 
@@ -887,6 +942,8 @@ class SubGlassViewModel @JvmOverloads constructor(
                     source = frame,
                     bandTopPercent = settings.scanBandTopPercent,
                     bandHeightPercent = settings.scanBandHeightPercent,
+                    bandLeftPercent = settings.scanBandLeftPercent,
+                    bandRightPercent = settings.scanBandRightPercent,
                 )
             }
         } finally {
@@ -902,8 +959,14 @@ class SubGlassViewModel @JvmOverloads constructor(
     private suspend fun scanAutomatically(band: Bitmap, settings: OverlaySettings) {
         val signature = withContext(Dispatchers.Default) { FrameDiffDetector.computeSignature(band) }
         // Solid or unchanged pictures aren't worth reading.
-        if (!FrameDiffDetector.hasReadableContrast(signature)) return
-        if (!FrameDiffDetector.hasMeaningfulChange(lastInAppFrameSignature, signature)) return
+        if (!FrameDiffDetector.hasReadableContrast(signature)) {
+            liveScanner.onEmptyFrame()
+            return
+        }
+        if (!FrameDiffDetector.hasMeaningfulChange(lastInAppFrameSignature, signature)) {
+            liveScanner.checkStillFrame(settings)
+            return
+        }
         lastInAppFrameSignature = signature
         // Look again even if the picture stays still: the reader can overlook a line.
         if (!liveScanner.scan(band, settings)) lastInAppFrameSignature = null

@@ -259,8 +259,14 @@ fun FullscreenVideoPlayerOverlay(
             HardcodedScanBandOverlay(
                 bandTopPercent = settings.scanBandTopPercent,
                 bandHeightPercent = settings.scanBandHeightPercent,
+                bandLeftPercent = settings.scanBandLeftPercent,
+                bandRightPercent = settings.scanBandRightPercent,
                 visible = uiState.showScanGuide && controlsVisible,
                 videoAspect = if (isVideo) captureController.videoAspect else 0f,
+                onAdjustBounds = { top, bottom, left, right ->
+                    interactionTick++
+                    viewModel.updateScanZone(top, bottom, left, right)
+                },
             )
         }
 

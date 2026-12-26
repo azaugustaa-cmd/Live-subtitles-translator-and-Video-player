@@ -55,6 +55,85 @@ class SubtitleShape private constructor(
         return similarity.takeIf { it >= SIMILAR || isContained }
     }
 
+    private val tightBox: IntArray by lazy {
+        var minC = COLUMNS
+        var maxC = -1
+        var minR = ROWS
+        var maxR = -1
+        for (i in cells.indices) {
+            if (cells[i] <= FILLED) continue
+            val c = i % COLUMNS
+            val r = i / COLUMNS
+            if (c < minC) minC = c
+            if (c > maxC) maxC = c
+            if (r < minR) minR = r
+            if (r > maxR) maxR = r
+        }
+        intArrayOf(minC, maxC, minR, maxR)
+    }
+
+    /**
+     * How alike two pictures of the same line or watermark are, from 0 to 1, even if it has
+     * moved to a different position inside the scan zone.
+     */
+    fun similarityEvenIfMoved(other: SubtitleShape): Float? {
+        similarityIfSameLine(other)?.let { return it }
+        if (!isPresent || !other.isPresent) return null
+
+        val a = tightBox
+        val b = other.tightBox
+        val aW = a[1] - a[0] + 1
+        val aH = a[3] - a[2] + 1
+        val bW = b[1] - b[0] + 1
+        val bH = b[3] - b[2] + 1
+        if (aW <= 0 || aH <= 0 || bW <= 0 || bH <= 0) return null
+        if (kotlin.math.abs(aW - bW) > MAX_PATCH_SIZE_DIFF_COLS) return null
+        if (kotlin.math.abs(aH - bH) > MAX_PATCH_SIZE_DIFF_ROWS) return null
+
+        val sumA = cells.sum()
+        val sumB = other.cells.sum()
+        val smallest = minOf(sumA, sumB)
+        if (smallest <= 0f) return null
+
+        var best: Float? = null
+        val maxDy = MAX_SHIFT_SEARCH_ROWS
+        val maxDx = MAX_SHIFT_SEARCH_COLS
+        for (dy in -maxDy..maxDy) {
+            for (dx in -maxDx..maxDx) {
+                var shared = 0f
+                var combined = 0f
+                val startR = minOf(0, dy)
+                val endR = maxOf(aH, bH + dy)
+                val startC = minOf(0, dx)
+                val endC = maxOf(aW, bW + dx)
+                for (r in startR until endR) {
+                    val ar = a[2] + r
+                    val br = b[2] + r - dy
+                    val aRowValid = ar in a[2]..a[3]
+                    val bRowValid = br in b[2]..b[3]
+                    if (!aRowValid && !bRowValid) continue
+                    for (c in startC until endC) {
+                        val ac = a[0] + c
+                        val bc = b[0] + c - dx
+                        val va = if (aRowValid && ac in a[0]..a[1]) cells[ar * COLUMNS + ac] else 0f
+                        val vb = if (bRowValid && bc in b[0]..b[1]) other.cells[br * COLUMNS + bc] else 0f
+                        if (va <= 0f && vb <= 0f) continue
+                        shared += minOf(va, vb)
+                        combined += maxOf(va, vb)
+                    }
+                }
+                if (combined <= 0f) continue
+                val similarity = shared / combined
+                val isContained = shared / smallest >= CONTAINED && similarity >= MIN_SIMILARITY_IF_CONTAINED
+                val match = similarity >= SIMILAR || isContained
+                if (match && (best == null || similarity > best)) {
+                    best = similarity
+                }
+            }
+        }
+        return best
+    }
+
     companion object {
         // Different lines reached at most 0.54 and 0.92.
         private const val SIMILAR = 0.6f
@@ -64,6 +143,10 @@ class SubtitleShape private constructor(
         private const val COLUMNS = 160
         private const val ROWS = 20
         private const val FILLED = 0.12f
+        private const val MAX_PATCH_SIZE_DIFF_COLS = 3
+        private const val MAX_PATCH_SIZE_DIFF_ROWS = 2
+        private const val MAX_SHIFT_SEARCH_COLS = 2
+        private const val MAX_SHIFT_SEARCH_ROWS = 1
 
         // Sample lines filled at least 31 cells, scenery at most 6.
         private const val MIN_FILLED_CELLS = 18

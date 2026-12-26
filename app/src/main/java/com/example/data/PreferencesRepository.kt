@@ -15,6 +15,7 @@ import com.example.core.ClaudeEffort
 import com.example.core.ClaudeModel
 import com.example.core.DisplayMode
 import com.example.core.OverlaySettings
+import com.example.core.ScanZoneBounds
 import com.example.core.SubtitleColorPreset
 import com.example.core.TranslationEngine
 import com.example.core.TranslationTone
@@ -46,6 +47,8 @@ class PreferencesRepository(private val context: Context) {
         val BOTTOM_OFFSET = floatPreferencesKey("bottom_offset_pct")
         val SCAN_BAND_TOP = floatPreferencesKey("scan_band_top_pct")
         val SCAN_BAND_HEIGHT = floatPreferencesKey("scan_band_height_pct")
+        val SCAN_BAND_LEFT = floatPreferencesKey("scan_band_left_pct")
+        val SCAN_BAND_RIGHT = floatPreferencesKey("scan_band_right_pct")
         val AUTO_SCAN = booleanPreferencesKey("auto_scan_hardcoded")
         val SCAN_INTERVAL = longPreferencesKey("scan_interval_ms_3") // Renamed when the default became shorter.
         val SHOW_SHADOW = booleanPreferencesKey("show_text_shadow")
@@ -63,6 +66,12 @@ class PreferencesRepository(private val context: Context) {
         } else {
             recentsRaw.split(",").filter { it.isNotBlank() }.distinct().take(6)
         }
+        val scanBounds = ScanZoneBounds.fromTopHeightLeftRight(
+            top = this[Keys.SCAN_BAND_TOP] ?: ScanZoneBounds.DEFAULT_TOP,
+            height = this[Keys.SCAN_BAND_HEIGHT] ?: ScanZoneBounds.DEFAULT_HEIGHT,
+            left = this[Keys.SCAN_BAND_LEFT] ?: ScanZoneBounds.DEFAULT_LEFT,
+            right = this[Keys.SCAN_BAND_RIGHT] ?: ScanZoneBounds.DEFAULT_RIGHT,
+        )
         return OverlaySettings(
             sourceLanguageCode = this[Keys.SOURCE_LANG] ?: "auto",
             targetLanguageCode = this[Keys.TARGET_LANG] ?: "en",
@@ -80,8 +89,10 @@ class PreferencesRepository(private val context: Context) {
             fontSizeSp = this[Keys.FONT_SIZE] ?: 18f,
             backdropOpacity = this[Keys.BACKDROP_OPACITY] ?: 0.82f,
             bottomOffsetPercent = this[Keys.BOTTOM_OFFSET] ?: 0.08f,
-            scanBandTopPercent = this[Keys.SCAN_BAND_TOP] ?: 0.72f,
-            scanBandHeightPercent = this[Keys.SCAN_BAND_HEIGHT] ?: 0.22f,
+            scanBandTopPercent = scanBounds.top,
+            scanBandHeightPercent = scanBounds.height,
+            scanBandLeftPercent = scanBounds.left,
+            scanBandRightPercent = scanBounds.right,
             autoScanHardcoded = this[Keys.AUTO_SCAN] ?: true,
             scanIntervalMs = this[Keys.SCAN_INTERVAL] ?: 350L,
             showTextShadow = this[Keys.SHOW_SHADOW] ?: true,
@@ -116,8 +127,16 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.FONT_SIZE] = next.fontSizeSp
             prefs[Keys.BACKDROP_OPACITY] = next.backdropOpacity
             prefs[Keys.BOTTOM_OFFSET] = next.bottomOffsetPercent
-            prefs[Keys.SCAN_BAND_TOP] = next.scanBandTopPercent
-            prefs[Keys.SCAN_BAND_HEIGHT] = next.scanBandHeightPercent
+            val safeBounds = ScanZoneBounds.fromTopHeightLeftRight(
+                top = next.scanBandTopPercent,
+                height = next.scanBandHeightPercent,
+                left = next.scanBandLeftPercent,
+                right = next.scanBandRightPercent,
+            )
+            prefs[Keys.SCAN_BAND_TOP] = safeBounds.top
+            prefs[Keys.SCAN_BAND_HEIGHT] = safeBounds.height
+            prefs[Keys.SCAN_BAND_LEFT] = safeBounds.left
+            prefs[Keys.SCAN_BAND_RIGHT] = safeBounds.right
             prefs[Keys.AUTO_SCAN] = next.autoScanHardcoded
             prefs[Keys.SCAN_INTERVAL] = next.scanIntervalMs
             prefs[Keys.SHOW_SHADOW] = next.showTextShadow

@@ -316,6 +316,7 @@ fun CinemaVideoPlayerStage(
     onBubblePositionChange: (posX: Float, posY: Float) -> Unit = { _, _ -> },
     onBubbleResetPosition: () -> Unit = {},
     onToggleBubbleLock: () -> Unit = {},
+    onScanZoneChange: ((top: Float, bottom: Float, left: Float, right: Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isImage = localMediaType == ImportedMediaType.IMAGE && localVideoUri != null
@@ -414,8 +415,11 @@ fun CinemaVideoPlayerStage(
             HardcodedScanBandOverlay(
                 bandTopPercent = settings.scanBandTopPercent,
                 bandHeightPercent = settings.scanBandHeightPercent,
+                bandLeftPercent = settings.scanBandLeftPercent,
+                bandRightPercent = settings.scanBandRightPercent,
                 visible = showScanGuide,
                 videoAspect = if (isVideo) captureController.videoAspect else 0f,
+                onAdjustBounds = onScanZoneChange,
             )
         }
 

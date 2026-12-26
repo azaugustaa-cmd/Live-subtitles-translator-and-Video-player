@@ -924,6 +924,8 @@ class SubtitleOverlayService : Service() {
                                 bitmap,
                                 settings.scanBandTopPercent,
                                 settings.scanBandHeightPercent,
+                                settings.scanBandLeftPercent,
+                                settings.scanBandRightPercent,
                             )
                         }
                         bitmap.recycle()
@@ -933,10 +935,14 @@ class SubtitleOverlayService : Service() {
                         }
                         val hasContrast = FrameDiffDetector.hasReadableContrast(signature)
                         val changed = hasContrast && FrameDiffDetector.hasMeaningfulChange(lastFrameSignature, signature)
-                        if (changed) {
-                            lastFrameSignature = signature
-                            // Look again even if the screen stays still: the reader can overlook a line.
-                            if (!liveScanner.scan(band, settings)) lastFrameSignature = null
+                        when {
+                            !hasContrast -> liveScanner.onEmptyFrame()
+                            changed -> {
+                                lastFrameSignature = signature
+                                // Look again even if the screen stays still: the reader can overlook a line.
+                                if (!liveScanner.scan(band, settings)) lastFrameSignature = null
+                            }
+                            else -> liveScanner.checkStillFrame(settings)
                         }
                         band.recycle()
                     }

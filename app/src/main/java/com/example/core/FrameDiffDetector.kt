@@ -30,22 +30,30 @@ object FrameDiffDetector {
         source: Bitmap,
         bandTopPercent: Float,
         bandHeightPercent: Float,
+        bandLeftPercent: Float = ScanZoneBounds.DEFAULT_LEFT,
+        bandRightPercent: Float = ScanZoneBounds.DEFAULT_RIGHT,
     ): Bitmap {
-        val safeTop = if (bandTopPercent.isFinite()) bandTopPercent.coerceIn(0f, 0.90f) else 0.72f
-        val safeHeight = if (bandHeightPercent.isFinite()) bandHeightPercent.coerceIn(0.08f, 1f - safeTop) else 0.22f
-        val srcY = (source.height * safeTop).toInt().coerceIn(0, source.height - 1)
-        val srcH = (source.height * safeHeight).toInt().coerceIn(1, source.height - srcY)
+        val bounds = ScanZoneBounds.fromTopHeightLeftRight(
+            top = bandTopPercent,
+            height = bandHeightPercent,
+            left = bandLeftPercent,
+            right = bandRightPercent,
+        )
+        val srcX = (source.width * bounds.left).toInt().coerceIn(0, source.width - 1)
+        val srcW = (source.width * bounds.width).toInt().coerceIn(1, source.width - srcX)
+        val srcY = (source.height * bounds.top).toInt().coerceIn(0, source.height - 1)
+        val srcH = (source.height * bounds.height).toInt().coerceIn(1, source.height - srcY)
 
-        if (source.width <= MAX_WIDTH) {
-            return Bitmap.createBitmap(source, 0, srcY, source.width, srcH)
+        if (srcW <= MAX_WIDTH) {
+            return Bitmap.createBitmap(source, srcX, srcY, srcW, srcH)
         }
 
         // Crop AND downscale in a single Bitmap allocation to slash peak memory and GC pauses.
-        val scale = MAX_WIDTH.toFloat() / source.width.toFloat()
+        val scale = MAX_WIDTH.toFloat() / srcW.toFloat()
         val targetH = maxOf(1, (srcH * scale).toInt())
         val out = Bitmap.createBitmap(MAX_WIDTH, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val srcRect = Rect(0, srcY, source.width, srcY + srcH)
+        val srcRect = Rect(srcX, srcY, srcX + srcW, srcY + srcH)
         val dstRect = Rect(0, 0, MAX_WIDTH, targetH)
         canvas.drawBitmap(source, srcRect, dstRect, scalePaint)
         return out

@@ -85,6 +85,18 @@ class LiveScanner(
         return found != FrameScan.Nothing
     }
 
+    /** Ticks the 15-second watermark timer when the scan-zone pixels did not change. */
+    fun checkStillFrame(settings: OverlaySettings): Boolean {
+        if (!translators.checkStillFrame(settings)) return false
+        onNothing()
+        return true
+    }
+
+    /** Tells the watermark tracker that the scan zone currently has no readable contrast. */
+    fun onEmptyFrame() {
+        translators.onEmptyFrame()
+    }
+
     /** Forgets the current line and stops translating, without calling [show]. */
     fun reset() {
         running.toList().forEach { it.job.cancel() }

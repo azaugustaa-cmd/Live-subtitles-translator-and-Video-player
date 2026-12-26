@@ -311,6 +311,9 @@ fun LiveTranslatorScreen(
                     onBubblePositionChange = { x, y -> viewModel.updateBubblePosition(x, y) },
                     onBubbleResetPosition = { viewModel.resetBubblePosition() },
                     onToggleBubbleLock = { viewModel.toggleBubbleLocked() },
+                    onScanZoneChange = { top, bottom, left, right ->
+                        viewModel.updateScanZone(top, bottom, left, right)
+                    },
                 )
             }
 

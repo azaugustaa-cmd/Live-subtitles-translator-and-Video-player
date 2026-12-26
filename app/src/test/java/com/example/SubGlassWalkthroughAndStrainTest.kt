@@ -603,8 +603,10 @@ class SubGlassWalkthroughAndStrainTest {
         assertTrue(finalSettings.fontSizeSp.isFinite() && finalSettings.fontSizeSp in 12f..36f)
         assertTrue(finalSettings.backdropOpacity.isFinite() && finalSettings.backdropOpacity in 0.10f..0.98f)
         assertTrue(finalSettings.bottomOffsetPercent.isFinite() && finalSettings.bottomOffsetPercent in 0.04f..0.45f)
-        assertTrue(finalSettings.scanBandTopPercent.isFinite() && finalSettings.scanBandTopPercent in 0.10f..0.86f)
-        assertTrue(finalSettings.scanBandHeightPercent.isFinite() && finalSettings.scanBandHeightPercent in 0.10f..0.40f)
+        assertTrue(finalSettings.scanBandTopPercent.isFinite() && finalSettings.scanBandTopPercent in 0f..0.92f)
+        assertTrue(finalSettings.scanBandHeightPercent.isFinite() && finalSettings.scanBandHeightPercent in 0.08f..1f)
+        assertTrue(finalSettings.scanBandLeftPercent.isFinite() && finalSettings.scanBandLeftPercent in 0f..0.88f)
+        assertTrue(finalSettings.scanBandRightPercent.isFinite() && finalSettings.scanBandRightPercent in 0.12f..1f)
         assertTrue(finalSettings.scanIntervalMs in 400L..4000L)
     }
 }

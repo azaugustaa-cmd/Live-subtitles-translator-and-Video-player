@@ -63,11 +63,13 @@ class SubtitleTranslators(
     private val apis: Map<TranslationEngine, ApiSubtitleTranslator>,
     private val hasKey: (TranslationEngine) -> Boolean,
     private val onHint: (String) -> Unit,
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
 ) : AutoCloseable {
     private val automaticRequests = AtomicInteger()
     private val unclearLines = AtomicInteger()
     private val lines = LineMemory()
     private val repeats = RepeatDetector()
+    private val watermarks = WatermarkDetector()
 
     @Volatile
     private var likelyScripts: List<OcrScript>? = null
@@ -102,13 +104,31 @@ class SubtitleTranslators(
         likelyScripts = null
         lines.clear()
         repeats.reset()
+        watermarks.reset()
     }
 
     /** Forgets every saved translation, in memory and on the phone. */
     suspend fun clearCache() {
         lines.clear()
         repeats.reset()
+        watermarks.reset()
         apis.values.forEach { it.clearCache() }
+    }
+
+    /**
+     * Checks an unchanged scan-zone frame without running OCR or API calls.
+     * Returns true if the persistent subtitle/watermark just crossed the 15-second threshold.
+     */
+    fun checkStillFrame(settings: OverlaySettings): Boolean {
+        val maxGapMs = maxOf(2_500L, settings.scanIntervalMs * 2L + 500L)
+        val isWatermark = watermarks.promoteIfStill(nowMs(), maxGapMs)
+        if (isWatermark) repeats.reset()
+        return isWatermark
+    }
+
+    /** Marks the current scan zone as having no readable subtitle/watermark. */
+    fun onEmptyFrame() {
+        watermarks.clearLastObserved()
     }
 
     /** Returns an already translated or prefetched line without doing any work. */
@@ -163,12 +183,26 @@ class SubtitleTranslators(
         val context = listOf(
             settings.target(), settings.translationEngine, settings.fallbackEngine, settings.sendImagesToApi,
             settings.scanBandTopPercent, settings.scanBandHeightPercent,
+            settings.scanBandLeftPercent, settings.scanBandRightPercent,
         )
+        val now = nowMs()
+        val maxGapMs = maxOf(2_500L, settings.scanIntervalMs * 2L + 500L)
         val shape = SubtitleShape.of(frame).takeIf { it.isPresent }
         if (!manual) {
-            if (shape != null) lines.find(shape, context)?.let { return known(it) }
+            if (shape != null) {
+                if (watermarks.isConfirmed(shape, textFingerprint = null, visualPatch = null)) {
+                    repeats.reset()
+                    return FrameScan.Nothing
+                }
+                lines.find(shape, context)?.let { cached ->
+                    if (watermarks.observeAndCheck(shape, reading = null, visualPatch = null, nowMs = now, maxGapMs = maxGapMs)) {
+                        repeats.reset()
+                        return FrameScan.Nothing
+                    }
+                    return known(cached)
+                }
+            }
             // Once a video turned out to have outlined subtitles, pictures without any rarely need reading.
-            val now = SystemClock.elapsedRealtime()
             if (shape == null && !lines.isEmpty()) {
                 if (now - lastPlainReadMs < PLAIN_READ_INTERVAL_MS) {
                     return if (repeats.isEmpty()) FrameScan.Nothing else FrameScan.Unchanged
@@ -183,17 +217,31 @@ class SubtitleTranslators(
             // Readers overlook unknown letters now and then, but the shape shows where they are.
             ?: shape?.let { SubtitleReading("", OcrScript.LATIN, 0f, it.bounds(), isLegible = false) }
         if (reading == null) {
+            if (!manual) watermarks.clearLastObserved()
             // The user can see a subtitle that the phone can't find, so let the API look for it.
             val api = imageApi(settings).takeIf { manual && !canReadSource }
             if (api != null) return FrameScan.Known(api.translateImage(frame, null, settings.target()))
-            return repeats.findAfterMiss(context, SystemClock.elapsedRealtime())?.let(::known) ?: FrameScan.Nothing
+            return repeats.findAfterMiss(context, now)?.let(::known) ?: FrameScan.Nothing
         }
+
+        if (!manual) {
+            val visualPatch = if (shape == null) {
+                WatermarkDetector.computeVisualPatch(frame, reading.bounds)
+            } else {
+                null
+            }
+            if (watermarks.observeAndCheck(shape, reading, visualPatch, nowMs = now, maxGapMs = maxGapMs)) {
+                repeats.reset()
+                return FrameScan.Nothing
+            }
+        }
+
         val api = if (reading.isUnclear) imageApi(settings) else null
         if (source == "auto") suggestLanguageIfUnclear(reading.isUnclear && api == null)
 
         // Place alone can't tell two unknown lines apart, so it only counts when there is no shape.
         if (!manual && (reading.isLegible || shape == null)) {
-            repeats.find(reading, context, SystemClock.elapsedRealtime())?.let { return known(it) }
+            repeats.find(reading, context, now)?.let { return known(it) }
         }
         if (!reading.isLegible && api == null) {
             if (!manual) return FrameScan.Nothing
@@ -283,7 +331,7 @@ class SubtitleTranslators(
         if (shape != null && !reading.isLegible) {
             repeats.reset() // The shape tells reliably when this line is gone.
         } else {
-            repeats.remember(reading, line.context, result, SystemClock.elapsedRealtime())
+            repeats.remember(reading, line.context, result, nowMs())
         }
         return result
     }
